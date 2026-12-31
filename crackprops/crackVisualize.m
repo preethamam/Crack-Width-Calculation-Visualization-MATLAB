@@ -83,7 +83,7 @@ linkaxes([f1h,f2h],'xy')
 %--------------------------------------------------------------------------
 % Plot the crack width factor
 BWWidthFactor = zeros(size(binaryCrack));
-for m = 1:length(bresenham_cell)
+for m = 1:size(bresenham_cell, 1)
     xnew_array = bresenham_cell{m,1};
     ynew_array = bresenham_cell{m,2};
     for n = 1:numel(xnew_array)
@@ -171,7 +171,7 @@ title ('Crack normal angle variation visualization along center line');
 % Single crack width visualization
 crackCL = imoverlay(binaryCrack,binarySkeleton,[1 0 0]);
 singlecrackWidth = false(size(binaryCrack));
-for i = crackIndex
+for i = min(crackIndex, size(bresenham_cell, 1)) % The last line if the crack is shorter
         x_bresenham = bresenham_cell{i,1};
         y_bresenham = bresenham_cell{i,2};
         for j = 1:numel(x_bresenham)
@@ -198,13 +198,18 @@ hold off
 title ('Crack boundaries');
 
 %--------------------------------------------------------------------------
+% Plot the smooth crack width map over the whole crack area
+widthMap = crackWidthMap(binaryCrack, idx, crackWidthscaled, pixelScale, crackMapSmoothness);
+crackWidthMapVisualize(widthMap, crackMapBackground);
+
+%--------------------------------------------------------------------------
 % Plot the crack lines movie
 greenCL = imoverlay(binaryCrack, binarySkeleton, [0 1 0]);
 if(crackLineMovie)
     figure; %#ok<UNRCH>
     imshow(greenCL);
     hold on
-    for m = 1:length(bresenham_cell)
+    for m = 1:size(bresenham_cell, 1)
         xnew_array = bresenham_cell{m,1};
         ynew_array = bresenham_cell{m,2};
 

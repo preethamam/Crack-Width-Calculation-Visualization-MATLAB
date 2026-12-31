@@ -11,6 +11,7 @@ function mycell = crackWidthLocation(x, y, angle, BW)
 %   mycell  - Cell array containing:
 %             {1,1}: Array of x-coordinates along the line at the given angle.
 %             {2,1}: Array of y-coordinates along the line at the given angle.
+%             Both start at (x,y) and end at the last pixel inside the crack.
 %
 % This function calculates the crack width by tracing a line in the specified
 % direction (angle) and identifying points within the crack region in the binary image.
@@ -20,6 +21,7 @@ function mycell = crackWidthLocation(x, y, angle, BW)
 lineLength = 1;
 yzeroflag = 0; xzeroflag = 0;
 ymaxflag  = 0; xmaxflag = 0;
+xnew_array = x; ynew_array = y;
 
 % Loop through pixels
 while(1)
@@ -54,9 +56,11 @@ while(1)
         xmaxflag = 1;
     end
 
-    % Store location values
-    xnew_array(lineLength) = xnew_width1;
-    ynew_array(lineLength) = ynew_width1;
+    % Store location values, only while inside the crack
+    if(BW(ynew_width1,xnew_width1) ~= 0)
+        xnew_array(end+1) = xnew_width1; %#ok<AGROW>
+        ynew_array(end+1) = ynew_width1; %#ok<AGROW>
+    end
 
     % Break statement
     if(BW(ynew_width1,xnew_width1) == 0 || ...

@@ -3,10 +3,10 @@
 ---------------------------------------------------------------------------
 Crack thickness         Value
 ---------------------------------
-maximum:              41.0000
-minimum:              2.0000
-average:              15.3326
-standard deviation:   5.3919
-RMS:                  16.2520
+maximum:              22.5000
+minimum:              6.0000
+average:              12.7034
+standard deviation:   2.6460
+RMS:                  12.9757
 ---------------------------------
 Crack length          890.0000

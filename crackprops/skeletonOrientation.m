@@ -1,4 +1,4 @@
-function [Orientations] = skeletonOrientation(skel,blksz)
+function [Orientations] = skeletonOrientation(skel,blksz,branchLabel)
 % SKELETONORIENTATION Calculate the local orientation of a skeleton
 %
 %Inputs: 
@@ -9,6 +9,10 @@ function [Orientations] = skeletonOrientation(skel,blksz)
 %         blksz can be a 1x2 vector meaning [row x col] block size or 1x1
 %               for square block 
 %         optional, defaults to [5 5]
+%
+%  branchLabel: MxN image with the branch number of each skeleton pixel.
+%         If given, only pixels of the same branch are used, so that other
+%         branches near a junction do not change the orientation. Optional.
 %
 %Outputs:
 %  Orientation: image that is the size of skel with zeros outside of skel
@@ -22,7 +26,7 @@ function [Orientations] = skeletonOrientation(skel,blksz)
 %
 
     %Error checking:
-    assert(nargin==1||nargin==2,'One or two inputs expected');
+    assert(nargin>=1&&nargin<=3,'One to three inputs expected');
     assert(islogical(skel),'skel should be logical');
     assert(ismatrix(skel),'skel should be a matrix');    
     sz = size(skel);
@@ -49,6 +53,10 @@ function [Orientations] = skeletonOrientation(skel,blksz)
     
     %Pad the array and offset the rows/cols so every local block fits
     padAmount = floor(blksz./2); %distance from center to edge of block
+    if nargin < 3
+        branchLabel = double(skel);
+    end
+    labelPad  = padarray(branchLabel,padAmount);
     skelPad   = padarray(skel,padAmount); %We need to pad so that image boundary pixels are contained in a block
     
     %Preallocate Orientations
@@ -70,6 +78,8 @@ function [Orientations] = skeletonOrientation(skel,blksz)
     for ii = 1:npts
         %Extract small block
         block = skelPad(row(ii):rowHigh(ii),col(ii):colHigh(ii));
+        blockLabel = labelPad(row(ii):rowHigh(ii),col(ii):colHigh(ii));
+        block = block & blockLabel == blockLabel(center(1),center(2));
         
         %Label and calculate orientation
         Label = bwlabel(block);

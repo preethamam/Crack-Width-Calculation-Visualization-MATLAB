@@ -1,7 +1,7 @@
 function [bresenham_cell, row, col, idx, Orientations, Onormal90, Onormal270, OnrOrient, OncOrient, ...
     Onr90, Onc90, Onr270, Onc270, crackWidthscaled, crackLengthscaled, minCrackWidth, maxCrackWidth, ...
     averageCrackWidth, stdCrackWidth, RMSCrackWidth] = crackAnalysis(binaryCrack, binarySkeleton, skelOrientBlockSize, ...
-    pixelScale, movWindowSize, movWindowType)
+    pixelScale, movWindowSize, movWindowType, trueDistanceWidth, maxWidthRatio)
 % CRACKANALYSIS Analyzes crack geometry in a binary image.
 %
 % Inputs:
@@ -9,7 +9,13 @@ function [bresenham_cell, row, col, idx, Orientations, Onormal90, Onormal270, On
 %   binarySkeleton       - Binary image of skeletonized cracks (one-pixel-wide representation).
 %   skelOrientBlockSize  - Block size for local orientation computation (e.g., 5 for a 5x5 neighborhood).
 %   pixelScale           - Scaling factor to convert pixel measurements to real-world units (e.g., mm/pixel).
-%   movWindowSize        - Window size for moving average filter applied to crack width.
+%   movWindowSize        - Window size for moving filter applied to crack width along each crack branch.
+%   movWindowType        - 'mean': moving mean | 'median': moving median.
+%   trueDistanceWidth    - true: width is the distance across the crack.
+%                          false: width is the number of pixels across the crack (default).
+%   maxWidthRatio        - A width line longer than this many times the local crack thickness is
+%                          dropped, because it runs into a side branch or along the crack.
+%                          Inf keeps every line (default).
 %
 % Outputs:
 %   bresenham_cell       - Cell array with Bresenham line coordinates (x and y) for crack width calculation.
@@ -26,6 +32,8 @@ function [bresenham_cell, row, col, idx, Orientations, Onormal90, Onormal270, On
 %   Onr270               - Sine values of orientations rotated by 270 degrees.
 %   Onc270               - Cosine values of orientations rotated by 270 degrees.
 %   crackWidthscaled     - Vector of crack widths at skeleton points, scaled to real-world units.
+%                          NaN where the skeleton point is not on the crack (e.g. in a gap closed by smoothing)
+%                          or where the line was dropped as a junction outlier (see maxWidthRatio).
 %   crackLengthscaled    - Total length of the crack, scaled to real-world units.
 %   minCrackWidth        - Minimum measured crack width, scaled to real-world units.
 %   maxCrackWidth        - Maximum measured crack width, scaled to real-world units.
@@ -37,8 +45,23 @@ function [bresenham_cell, row, col, idx, Orientations, Onormal90, Onormal270, On
 % and provides statistical analysis of crack geometry.
 
 
+    if nargin < 7
+        trueDistanceWidth = false;
+    end
+    if nargin < 8
+        maxWidthRatio = Inf;
+    end
+
+    % Split the skeleton into branches and number the pixels of each branch
+    [branches, junction] = skeletonBranches(binarySkeleton);
+    skelIdx = find(binarySkeleton);
+    branchLabel = zeros(size(binarySkeleton));
+    for i = 1:numel(branches)
+        branchLabel(skelIdx(branches{i})) = i;
+    end
+
     % Calculate skeleton orientations
-    Orientations = skeletonOrientation(binarySkeleton, skelOrientBlockSize); % Calculate orientations in a block size
+    Orientations = skeletonOrientation(binarySkeleton, skelOrientBlockSize, branchLabel); % Calculate orientations in a block size
     Onormal90 = binarySkeleton .* (Orientations + 90); % Orientations rotated by 90 degrees for visualization
     Onormal270 = binarySkeleton .* (Orientations + 270); % Orientations rotated by 270 degrees for visualization
     OnrOrient = sind(Orientations); % Sine of skeleton orientations
@@ -71,15 +94,42 @@ function [bresenham_cell, row, col, idx, Orientations, Onormal90, Onormal270, On
 
     %% Find the crackline coordinates
     % Initialize cell and arrays to store Bresenham line coordinates and crack widths
-    bresenham_cell = cell(length(XYBresenham), 2); % Cell to store Bresenham lines
-    crackWidth_kernel = zeros(length(XYBresenham), 1); % Array to store crack width (not used further)
-    crackWidth_bresenham = zeros(length(XYBresenham), 1); % Array to store crack width based on Bresenham lines
+    bresenham_cell = cell(numel(row), 2); % Cell to store Bresenham lines
+    crackWidth_kernel = zeros(numel(row), 1); % Array to store crack width (not used further)
+    crackWidth_bresenham = zeros(numel(row), 1); % Array to store crack width based on Bresenham lines
+
+    % Distance of each crack pixel to the crack boundary, and to the nearest skeleton junction
+    boundaryDistance = min(double(bwdist(~binaryCrack)), max(size(binaryCrack)));
+    junctionImage = false(size(binaryCrack));
+    junctionImage(idx(junction)) = true;
+    junctionDistance = double(bwdist(junctionImage));
+
+    isOutlier = false(numel(row), 1); % Lines dropped as junction outliers
 
     % Loop through each line to calculate Bresenham line coordinates
-    for i = 1:length(XYBresenham)
+    for i = 1:numel(row)
+        % No width where the skeleton passes outside the crack
+        if ~binaryCrack(row(i), col(i))
+            crackWidth_bresenham(i) = NaN;
+            continue;
+        end
         % Compute Bresenham line coordinates
         [x_bresenham, y_bresenham] = bresenham(XYBresenham(i, 1), XYBresenham(i, 2), ...
                                                XYBresenham(i, 3), XYBresenham(i, 4));
+        % Drop junction outliers. The local thickness is that of the largest circle
+        % that fits inside the crack, centered on the line. One pixel is allowed for rounding.
+        lineLength = hypot(x_bresenham(end) - x_bresenham(1), y_bresenham(end) - y_bresenham(1));
+        onLine = sub2ind(size(binaryCrack), y_bresenham, x_bresenham);
+        if lineLength > maxWidthRatio * 2 * max(boundaryDistance(onLine)) + 1
+            % Next to a blunt end that circle is too small. Away from junctions, keep the
+            % line if it is no longer than the largest circle that touches it.
+            radius = max(crackThickness(boundaryDistance, onLine));
+            if lineLength > 2 * radius + 1 || junctionDistance(idx(i)) <= radius
+                crackWidth_bresenham(i) = NaN;
+                isOutlier(i) = true;
+                continue;
+            end
+        end
         % Store Bresenham line coordinates in the cell
         bresenham_cell{i, 1} = x_bresenham;
         bresenham_cell{i, 2} = y_bresenham;
@@ -87,23 +137,51 @@ function [bresenham_cell, row, col, idx, Orientations, Onormal90, Onormal270, On
         crackWidth_bresenham(i) = numel(x_bresenham);
     end
 
+    % Also drop short runs of lines left between outliers, or between an outlier and
+    % the end of a branch. They are still inside the junction.
+    for i = 1:numel(branches)
+        b = branches{i};
+        out = isOutlier(b);
+        if ~any(out)
+            continue;
+        end
+        edges = [0; find(out); numel(b) + 1];
+        for j = 1:numel(edges) - 1
+            run = b(edges(j)+1:edges(j+1)-1);
+            if numel(run) < max(skelOrientBlockSize)
+                crackWidth_bresenham(run) = NaN;
+                bresenham_cell(run, :) = {[]};
+            end
+        end
+    end
+
+    % A line of N pixels at an angle is longer than N pixel widths (by sqrt(2) at 45 degrees)
+    if trueDistanceWidth
+        crackWidth_bresenham = crackWidth_bresenham ./ max(abs(cosd(angle_1)), abs(sind(angle_1)));
+    end
+
     %% Write output
     % Crack width and length scaled by pixel size
     crackWidthscaled = crackWidth_bresenham * pixelScale; % Scale crack widths to real-world units
     crackLengthscaled = numel(idx) * pixelScale; % Scale crack length to real-world units
 
-    % Smooth crack width using a moving average
-    if strcmp(movWindowType,'mean')
-        crackWidthscaled = movmean(crackWidthscaled, movWindowSize); % Apply moving window averaging
-    else
-        crackWidthscaled = movmedian(crackWidthscaled, movWindowSize); % Apply moving window averaging
+    % Smooth crack width along each branch, so different cracks or branches are never mixed
+    noWidth = isnan(crackWidthscaled);
+    for i = 1:numel(branches)
+        b = branches{i};
+        if strcmp(movWindowType,'mean')
+            crackWidthscaled(b) = movmean(crackWidthscaled(b), movWindowSize, 'omitnan');
+        else
+            crackWidthscaled(b) = movmedian(crackWidthscaled(b), movWindowSize, 'omitnan');
+        end
     end
+    crackWidthscaled(noWidth) = NaN;
 
     % Calculate statistics of crack width
     minCrackWidth = min(crackWidthscaled); % Minimum crack width
     maxCrackWidth = max(crackWidthscaled); % Maximum crack width
-    averageCrackWidth = mean(crackWidthscaled); % Average crack width
-    stdCrackWidth = std(crackWidthscaled); % Standard deviation of crack width
-    RMSCrackWidth = rms(crackWidthscaled); % Root mean square of crack width
+    averageCrackWidth = mean(crackWidthscaled, 'omitnan'); % Average crack width
+    stdCrackWidth = std(crackWidthscaled, 'omitnan'); % Standard deviation of crack width
+    RMSCrackWidth = sqrt(mean(crackWidthscaled.^2, 'omitnan')); % Root mean square of crack width
 
 end

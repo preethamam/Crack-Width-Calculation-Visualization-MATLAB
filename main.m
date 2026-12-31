@@ -16,9 +16,13 @@ image = 'images/crack.bmp'; % image path/name
 pixelScale = 1; % Unit scale of pixel in world units
 movWindowSize = 3; % Moving window size
 movWindowType = 'mean'; % 'mean': Moving mean | 'median': moving median
+trueDistanceWidth = false; % Crack width: true - true distance | false - pixel count (diagonal cracks measure too narrow)
+maxWidthRatio = 1.3; % Drop a width line longer than this many times the local crack thickness (junction outliers) | Inf: keep all
 skelOrientBlockSize = 5; % Skeleton orientation block size
 fileName2write = 'ZZZ_crackStatistics.txt'; % File to write output
 crackWidthLineBackground = 'white'; % Crack background % 'white' | 'black'
+crackMapBackground = 'black'; % Background of the smooth crack width map % 'white' | 'black'
+crackMapSmoothness = 5; % Smoothing length of the crack width map in pixels (larger is smoother)
 crackIndex = 50; % Single crack pixel index to display
 crackLineMovie = 0; % Show crack lines movie
 
@@ -47,7 +51,7 @@ switch boundary_smooth
         blurryImage = conv2(single(binaryCrack), kernel, 'same');
         binaryCrackSmoothed = blurryImage > 0.5; % Rethreshold
     otherwise
-        binaryCrackSmoothed = Iground;
+        binaryCrackSmoothed = binaryCrack;
 end
 
 % Image size
@@ -100,7 +104,7 @@ end
 [bresenham_cell, row, col, idx, Orientations, Onormal90, Onormal270, OnrOrient, OncOrient, ...
     Onr90, Onc90, Onr270, Onc270, crackWidthscaled, crackLengthscaled, minCrackWidth, maxCrackWidth, ...
     averageCrackWidth, stdCrackWidth, RMSCrackWidth] = crackAnalysis(binaryCrack, binarySkeleton, skelOrientBlockSize, ...
-                                                        pixelScale, movWindowSize, movWindowType);
+                                                        pixelScale, movWindowSize, movWindowType, trueDistanceWidth, maxWidthRatio);
 %% Crack visualization
 crackVisualize
 
